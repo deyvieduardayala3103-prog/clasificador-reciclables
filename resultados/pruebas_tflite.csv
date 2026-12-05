@@ -1,0 +1,4 @@
+imagen,clase_real,resultado,puntuacion,acierto,tiempo_inferencia_ms
+metal_prueb_001.jpg,metal,metal,0.5788,sí,13.54
+papel_prueb_001.jpg,papel,papel,0.427,sí,14.21
+plastico_prueb_001.jpg,plastico,plastico,0.9694,sí,15.59

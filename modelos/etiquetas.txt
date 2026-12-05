@@ -1,0 +1,3 @@
+metal
+papel
+plastico

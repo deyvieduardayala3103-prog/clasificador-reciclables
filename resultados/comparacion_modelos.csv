@@ -1,0 +1,3 @@
+modelo,parametros_totales,entrenables_fase1,epocas_fase1,epocas_ajuste,ajuste_fino_aplicado,tiempo_entrenamiento_s,exactitud_validacion,exactitud_prueba,aciertos_prueba,total_prueba,cumple_meta_85
+Secuencial,2261827,3843,30,10,no,29.8,0.6667,0.5263,10,19,no
+Funcional,2261827,3843,19,6,no,19.0,0.5,0.3684,7,19,no

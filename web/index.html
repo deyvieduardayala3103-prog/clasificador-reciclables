@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clasificador de materiales reciclables</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='4' width='8' height='24' rx='3' fill='%233d8bfd'/><rect x='12' y='4' width='8' height='24' rx='3' fill='%23f4f6f5'/><rect x='21' y='4' width='8' height='24' rx='3' fill='%23f5c400'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+  <style>
+/* Estación de clasificación de reciclables
+   Colores de contenedores según la NTP 900.058 (Perú):
+   papel = azul, plástico = blanco, metal = amarillo */
+
+:root {
+  --fondo: #0d1c21;
+  --superficie: #13272d;
+  --superficie-alta: #1a333a;
+  --linea: #284750;
+  --texto: #e9f1ef;
+  --tenue: #93aba6;
+  --papel: #3d8bfd;
+  --plastico: #f4f6f5;
+  --metal: #f5c400;
+  --bien: #4cc38a;
+  --mal: #ff6b5e;
+  --acento: var(--tenue);          /* cambia al color de la clase ganadora */
+  --radio-grande: 22px;
+  --radio: 12px;
+  --fuente: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(1200px 600px at 85% -10%, #17343c 0%, transparent 60%),
+    var(--fondo);
+  color: var(--texto);
+  font: 400 16px/1.55 var(--fuente);
+  font-variant-numeric: tabular-nums;
+}
+
+p { margin: 0; }
+
+.pagina {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 22px clamp(16px, 4vw, 40px) 32px;
+}
+
+/* ---------- Barra superior ---------- */
+.barra {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--linea);
+}
+
+.marca { display: flex; align-items: center; gap: 14px; }
+
+.logo { display: flex; gap: 4px; height: 36px; align-items: stretch; }
+.logo i { width: 10px; border-radius: 4px; }
+.logo i:nth-child(1) { background: var(--papel); }
+.logo i:nth-child(2) { background: var(--plastico); }
+.logo i:nth-child(3) { background: var(--metal); }
+
+.marca-nombre { font-weight: 800; font-size: 1.15rem; letter-spacing: -0.01em; }
+.marca-sub { color: var(--tenue); font-size: .9rem; }
+
+.estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--superficie);
+  border: 1px solid var(--linea);
+  font-size: .9rem;
+  max-width: 100%;
+}
+.estado .punto { width: 9px; height: 9px; border-radius: 50%; background: var(--tenue); flex: none; }
+.estado.cargando .punto { animation: latido 1.2s ease-in-out infinite; }
+.estado.listo .punto { background: var(--bien); box-shadow: 0 0 0 4px rgba(76, 195, 138, .18); }
+.estado.error { border-color: var(--mal); }
+.estado.error .punto { background: var(--mal); }
+
+@keyframes latido { 50% { opacity: .25; } }
+
+/* ---------- Estación: visor + resultado ---------- */
+.estacion {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: clamp(18px, 3vw, 32px);
+  margin-top: 28px;
+}
+
+.visor-panel { display: flex; flex-direction: column; gap: 14px; }
+
+.visor {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radio-grande);
+  background:
+    radial-gradient(circle, rgba(147, 171, 166, .16) 1px, transparent 1.4px) 0 0 / 22px 22px,
+    var(--superficie);
+  border: 1px solid var(--linea);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color .2s;
+}
+.visor:hover, .visor.encima { border-color: var(--tenue); }
+.visor:focus-within { outline: 3px solid var(--papel); outline-offset: 4px; }
+
+.visor img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 26px;
+}
+
+/* Esquinas de visor: toman el color de la clase predicha */
+.esquina {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border: 3px solid var(--acento);
+  z-index: 2;
+  transition: border-color .4s ease;
+  pointer-events: none;
+}
+.e1 { top: 14px; left: 14px; border-right: 0; border-bottom: 0; border-top-left-radius: 10px; }
+.e2 { top: 14px; right: 14px; border-left: 0; border-bottom: 0; border-top-right-radius: 10px; }
+.e3 { bottom: 14px; left: 14px; border-right: 0; border-top: 0; border-bottom-left-radius: 10px; }
+.e4 { bottom: 14px; right: 14px; border-left: 0; border-top: 0; border-bottom-right-radius: 10px; }
+
+.barrido {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 70px;
+  background: linear-gradient(180deg, transparent, rgba(233, 241, 239, .22) 85%, rgba(233, 241, 239, .9));
+  transform: translateY(-80px);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.visor.analizando .barrido { animation: barrer .9s ease-in-out infinite; }
+
+@keyframes barrer {
+  0%   { transform: translateY(-80px); opacity: 0; }
+  15%  { opacity: 1; }
+  100% { transform: translateY(var(--alto-visor, 420px)); opacity: 1; }
+}
+
+.invitacion {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+  color: var(--tenue);
+  padding: 24px;
+}
+.invitacion svg {
+  width: 56px;
+  height: 56px;
+  fill: none;
+  stroke: var(--texto);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+  margin-bottom: 6px;
+}
+.invitacion strong { color: var(--texto); font-size: 1.2rem; font-weight: 600; }
+
+#archivo { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+.visor-pie { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.nombre-archivo {
+  color: var(--tenue);
+  font-size: .92rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Resultado ---------- */
+.resultado {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  padding: clamp(20px, 3vw, 30px);
+  border-radius: var(--radio-grande);
+  background: var(--superficie);
+  border: 1px solid var(--linea);
+}
+
+.clase {
+  font-size: clamp(3rem, 7vw, 5.4rem);
+  font-weight: 800;
+  line-height: .95;
+  letter-spacing: -0.035em;
+  color: var(--acento);
+  transition: color .4s ease;
+  font-variation-settings: "opsz" 96;
+}
+.veredicto.vacio .clase { color: #3a5f68; font-size: clamp(2.2rem, 4.6vw, 3.4rem); }
+
+.frase { margin-top: 14px; font-size: 1.1rem; color: var(--texto); max-width: 34ch; }
+.veredicto.vacio .frase { color: var(--tenue); }
+
+.barras { display: grid; gap: 14px; }
+
+.barra-clase {
+  display: grid;
+  grid-template-columns: 92px 1fr 64px;
+  align-items: center;
+  gap: 12px;
+}
+.barra-clase .nombre { font-weight: 600; }
+.barra-clase .pista {
+  height: 12px;
+  border-radius: 999px;
+  background: var(--superficie-alta);
+  overflow: hidden;
+}
+.barra-clase .pista, .barra-clase .relleno { display: block; }
+.barra-clase .relleno {
+  height: 100%;
+  width: 0%;
+  border-radius: inherit;
+  background: var(--c);
+  transition: width .6s cubic-bezier(.2, .8, .2, 1);
+}
+.barra-clase.plastico .relleno { box-shadow: inset 0 0 0 1px #c9d2cf; }
+.barra-clase .valor { text-align: right; color: var(--tenue); }
+.barra-clase.ganadora .valor { color: var(--texto); font-weight: 600; }
+
+.barra-clase.papel    { --c: var(--papel); }
+.barra-clase.plastico { --c: var(--plastico); }
+.barra-clase.metal    { --c: var(--metal); }
+
+.datos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: auto 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--linea);
+}
+.datos dt { color: var(--tenue); font-size: .8rem; }
+.datos dd { margin: 2px 0 0; font-weight: 600; }
+
+/* ---------- Flujo de procesamiento ---------- */
+.flujo ol {
+  list-style: none;
+  counter-reset: paso;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0;
+  margin: 32px 0;
+  padding: 0;
+}
+.flujo li {
+  counter-increment: paso;
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 16px 18px 16px 0;
+}
+.flujo li::before {
+  content: counter(paso);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 8px;
+  border-radius: 50%;
+  border: 1px solid var(--tenue);
+  color: var(--tenue);
+  font-size: .85rem;
+  font-weight: 600;
+}
+.flujo li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 30px;
+  left: 38px;
+  right: 10px;
+  border-top: 1px dashed var(--linea);
+}
+.flujo strong { font-weight: 600; }
+.flujo span { color: var(--tenue); font-size: .9rem; }
+
+/* ---------- Registro ---------- */
+.registro {
+  padding: clamp(20px, 3vw, 30px);
+  border-radius: var(--radio-grande);
+  background: var(--superficie);
+  border: 1px solid var(--linea);
+}
+
+.registro-cabecera {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.registro h2 { margin: 0 0 4px; font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
+.registro-cabecera p { color: var(--tenue); }
+
+.resumen {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--linea);
+  color: var(--texto) !important;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.controles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 22px 0 18px;
+}
+.campo { display: grid; gap: 6px; font-size: .85rem; color: var(--tenue); }
+
+select, .boton, .boton-secundario {
+  font: inherit;
+  font-size: .95rem;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: var(--radio);
+}
+select {
+  min-width: 200px;
+  background: var(--superficie-alta);
+  color: var(--texto);
+  border: 1px solid var(--linea);
+}
+.boton {
+  background: var(--texto);
+  color: var(--fondo);
+  border: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.boton-secundario {
+  background: transparent;
+  color: var(--texto);
+  border: 1px solid var(--linea);
+  cursor: pointer;
+}
+.boton:hover:not(:disabled) { background: #ffffff; }
+.boton-secundario:hover:not(:disabled) { border-color: var(--tenue); }
+.boton:disabled, .boton-secundario:disabled { opacity: .4; cursor: not-allowed; }
+select:focus-visible, .boton:focus-visible, .boton-secundario:focus-visible {
+  outline: 3px solid var(--papel);
+  outline-offset: 2px;
+}
+
+.tabla { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+th, td { padding: 12px 10px; text-align: left; border-bottom: 1px solid var(--linea); white-space: nowrap; }
+th { color: var(--tenue); font-weight: 400; font-size: .85rem; }
+.num { text-align: right; }
+td.archivo { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+tr.vacia td { color: var(--tenue); text-align: center; padding: 26px; }
+
+.etiqueta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.etiqueta::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--c);
+}
+.etiqueta.papel    { --c: var(--papel); }
+.etiqueta.plastico { --c: var(--plastico); }
+.etiqueta.metal    { --c: var(--metal); }
+
+.acierto { color: var(--bien); font-weight: 600; }
+.error   { color: var(--mal); font-weight: 600; }
+
+/* ---------- Pie ---------- */
+.pie {
+  margin-top: 28px;
+  color: var(--tenue);
+  font-size: .85rem;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Adaptación ---------- */
+@media (max-width: 880px) {
+  .estacion { grid-template-columns: 1fr; }
+  .flujo ol { grid-template-columns: repeat(2, 1fr); }
+  .flujo li:nth-child(2)::after { display: none; }
+}
+
+@media (max-width: 520px) {
+  .datos { grid-template-columns: 1fr 1fr; }
+  .flujo li::after { display: none; }
+  .barra-clase { grid-template-columns: 76px 1fr 56px; }
+  .visor-pie { flex-direction: column; align-items: stretch; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+</style>
+</head>
+<body>
+  <div class="pagina">
+    <header class="barra">
+      <div class="marca">
+        <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div>
+          <p class="marca-nombre">Clasificador de reciclables</p>
+          <p class="marca-sub">Papel, plástico y metal con TensorFlow.js</p>
+        </div>
+      </div>
+      <p id="estado" class="estado cargando" role="status">
+        <span class="punto" aria-hidden="true"></span>
+        <span id="estado-texto">Cargando el modelo…</span>
+      </p>
+    </header>
+
+    <main class="estacion">
+      <section class="visor-panel" aria-label="Foto del objeto">
+        <label id="visor" class="visor" for="archivo">
+          <span class="esquina e1" aria-hidden="true"></span>
+          <span class="esquina e2" aria-hidden="true"></span>
+          <span class="esquina e3" aria-hidden="true"></span>
+          <span class="esquina e4" aria-hidden="true"></span>
+          <img id="vista" alt="" hidden>
+          <span id="barrido" class="barrido" aria-hidden="true"></span>
+          <span id="invitacion" class="invitacion">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 34V14a4 4 0 0 1 4-4h6l3-4h6l3 4h6a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4Z"/><circle cx="24" cy="23" r="8"/></svg>
+            <strong>Elige una foto del objeto</strong>
+            <span>Arrástrala aquí, pégala con Ctrl+V o haz clic</span>
+          </span>
+        </label>
+        <input id="archivo" type="file" accept="image/*" disabled>
+        <div class="visor-pie">
+          <p id="nombre-archivo" class="nombre-archivo">Ninguna foto seleccionada</p>
+          <button id="cambiar" class="boton-secundario" type="button" disabled>Elegir otra foto</button>
+        </div>
+      </section>
+
+      <section class="resultado" aria-label="Resultado de la clasificación">
+        <div id="veredicto" class="veredicto vacio" aria-live="polite">
+          <p id="clase" class="clase">¿Qué material es?</p>
+          <p id="frase" class="frase">Sube una foto para saber a qué contenedor va.</p>
+        </div>
+
+        <div id="barras" class="barras" aria-label="Puntuación por clase"></div>
+
+        <dl class="datos">
+          <div><dt>Predicción</dt><dd id="tiempo">—</dd></div>
+          <div><dt>Motor de cálculo</dt><dd id="motor">—</dd></div>
+          <div><dt>Entrada</dt><dd id="entrada">—</dd></div>
+        </dl>
+      </section>
+    </main>
+
+    <section class="flujo" aria-label="Cómo se procesa la foto">
+      <ol>
+        <li><strong>Foto</strong><span>JPG o PNG del objeto</span></li>
+        <li><strong>224 × 224 px</strong><span>Redimensión bilineal en RGB</span></li>
+        <li><strong>MobileNetV2</strong><span>Modelo Keras convertido a TF.js</span></li>
+        <li><strong>Clase y puntuación</strong><span>Probabilidad de cada material</span></li>
+      </ol>
+    </section>
+
+    <section class="registro" aria-labelledby="titulo-registro">
+      <div class="registro-cabecera">
+        <div>
+          <h2 id="titulo-registro">Registro de pruebas</h2>
+          <p>Prueba una foto reservada de cada clase, indica su clase real y regístrala.</p>
+        </div>
+        <p id="resumen" class="resumen">Sin pruebas</p>
+      </div>
+
+      <div class="controles">
+        <label class="campo">
+          <span>Clase real</span>
+          <select id="clase-real"><option value="">Selecciona…</option></select>
+        </label>
+        <button id="registrar" class="boton" type="button" disabled>Registrar prueba</button>
+        <button id="descargar" class="boton-secundario" type="button" disabled>Descargar CSV</button>
+      </div>
+
+      <div class="tabla">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">N.º</th><th scope="col">Imagen</th><th scope="col">Clase real</th>
+              <th scope="col">Predicción</th><th scope="col" class="num">Puntuación</th><th scope="col">Resultado</th>
+            </tr>
+          </thead>
+          <tbody id="filas">
+            <tr class="vacia"><td colspan="6">Aún no hay pruebas registradas.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="pie">
+      <p>Trabajo integrador PIAD-528, Taller de Desarrollo de Aplicaciones con Machine Learning.</p>
+      <p>SENATI, CFP Huánuco. Deyvi Eduard Ayala Soto.</p>
+    </footer>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script>
+// Clasificador de materiales reciclables con TensorFlow.js
+// El modelo recibe la foto RGB de 224x224 con valores 0-255;
+// la capa Rescaling del propio modelo la lleva a [-1, 1].
+
+const RUTA_MODELO = "modelo_tfjs/model.json";
+const RUTA_ETIQUETAS = "etiquetas.json";
+
+const INFO = {
+  papel:    { nombre: "Papel",    contenedor: "azul" },
+  plastico: { nombre: "Plástico", contenedor: "blanco" },
+  metal:    { nombre: "Metal",    contenedor: "amarillo" },
+};
+const COLORES = { papel: "var(--papel)", plastico: "var(--plastico)", metal: "var(--metal)" };
+
+const $ = (id) => document.getElementById(id);
+const raiz = document.documentElement;
+const estado = $("estado");
+const estadoTexto = $("estado-texto");
+const entrada = $("archivo");
+const visor = $("visor");
+const vista = $("vista");
+const invitacion = $("invitacion");
+const veredicto = $("veredicto");
+const textoClase = $("clase");
+const frase = $("frase");
+const claseReal = $("clase-real");
+const botonRegistrar = $("registrar");
+const botonDescargar = $("descargar");
+const botonCambiar = $("cambiar");
+const filas = $("filas");
+
+let modelo = null;
+let etiquetas = [];
+let alto = 224;
+let ancho = 224;
+let ultima = null;
+let urlActual = null;
+const pruebas = [];
+
+const nombreDe = (e) => INFO[e]?.nombre ?? e;
+const porcentaje = (p) => `${(p * 100).toFixed(1).replace(".", ",")} %`;
+
+function mostrarEstado(texto, tipo) {
+  estadoTexto.textContent = texto;
+  estado.className = `estado ${tipo}`;
+}
+
+function dibujarBarras() {
+  $("barras").innerHTML = etiquetas.map((e) => `
+    <div class="barra-clase ${e}" data-clase="${e}">
+      <span class="nombre">${nombreDe(e)}</span>
+      <span class="pista"><span class="relleno"></span></span>
+      <span class="valor">—</span>
+    </div>`).join("");
+  claseReal.innerHTML = '<option value="">Selecciona…</option>' +
+    etiquetas.map((e) => `<option value="${e}">${nombreDe(e)}</option>`).join("");
+}
+
+function actualizarBarras(probabilidades, indice) {
+  document.querySelectorAll(".barra-clase").forEach((fila, i) => {
+    fila.querySelector(".relleno").style.width = `${(probabilidades[i] * 100).toFixed(1)}%`;
+    fila.querySelector(".valor").textContent = porcentaje(probabilidades[i]);
+    fila.classList.toggle("ganadora", i === indice);
+  });
+}
+
+async function iniciar() {
+  if (location.protocol === "file:") {
+    mostrarEstado("Abre la página con python -m http.server 8000 y entra a http://localhost:8000/", "error");
+    return;
+  }
+  try {
+    const [m, e] = await Promise.all([
+      tf.loadLayersModel(RUTA_MODELO),
+      fetch(RUTA_ETIQUETAS).then((r) => {
+        if (!r.ok) throw new Error(`no se encontró ${RUTA_ETIQUETAS}`);
+        return r.json();
+      }),
+    ]);
+    modelo = m;
+    etiquetas = e;
+    [, alto, ancho] = modelo.inputs[0].shape;
+    tf.tidy(() => modelo.predict(tf.zeros([1, alto, ancho, 3])));   // calentamiento
+    dibujarBarras();
+    entrada.disabled = false;
+    botonCambiar.disabled = false;
+    $("motor").textContent = tf.getBackend().toUpperCase();
+    $("entrada").textContent = `${ancho} × ${alto} px`;
+    mostrarEstado(`Modelo listo, ${etiquetas.length} clases`, "listo");
+  } catch (error) {
+    console.error(error);
+    mostrarEstado(`No se pudo cargar el modelo: ${error.message}. Revisa web/${RUTA_MODELO}`, "error");
+  }
+}
+
+async function predecir() {
+  visor.style.setProperty("--alto-visor", `${visor.clientHeight + 80}px`);
+  const inicio = performance.now();
+  const salida = tf.tidy(() => {
+    const imagen = tf.browser.fromPixels(vista)          // RGB, 0-255
+      .resizeBilinear([alto, ancho], false, true)        // igual que tf.image.resize
+      .toFloat()
+      .expandDims(0);                                    // (1, 224, 224, 3)
+    return modelo.predict(imagen).squeeze();
+  });
+  const probabilidades = Array.from(await salida.data());
+  salida.dispose();
+  const ms = performance.now() - inicio;
+
+  const indice = probabilidades.indexOf(Math.max(...probabilidades));
+  const clase = etiquetas[indice];
+  const puntuacion = probabilidades[indice];
+
+  // Deja ver el barrido un instante para que el cambio se note
+  await new Promise((r) => setTimeout(r, 450));
+  visor.classList.remove("analizando");
+
+  raiz.style.setProperty("--acento", COLORES[clase] ?? "var(--texto)");
+  veredicto.classList.remove("vacio");
+  textoClase.textContent = nombreDe(clase);
+  frase.textContent = `Va al contenedor ${INFO[clase]?.contenedor ?? ""} con ${porcentaje(puntuacion)} de confianza.`;
+  actualizarBarras(probabilidades, indice);
+  $("tiempo").textContent = `${ms.toFixed(0)} ms`;
+
+  ultima = { archivo: entrada.dataset.nombre, clase, puntuacion };
+  const sugerida = etiquetas.find((e) => ultima.archivo.toLowerCase().startsWith(e));
+  claseReal.value = sugerida ?? "";
+  botonRegistrar.disabled = !claseReal.value;
+}
+
+function cargarArchivo(archivo) {
+  if (!archivo || !modelo) return;
+  if (!archivo.type.startsWith("image/")) {
+    frase.textContent = "Ese archivo no es una imagen. Elige un JPG o PNG.";
+    return;
+  }
+  if (urlActual) URL.revokeObjectURL(urlActual);
+  urlActual = URL.createObjectURL(archivo);
+  entrada.dataset.nombre = archivo.name || "imagen_pegada.png";
+  $("nombre-archivo").textContent = entrada.dataset.nombre;
+  $("nombre-archivo").title = entrada.dataset.nombre;
+
+  visor.classList.add("analizando");
+  veredicto.classList.add("vacio");
+  textoClase.textContent = "Analizando";
+  frase.textContent = "Procesando la foto con el modelo…";
+  botonRegistrar.disabled = true;
+
+  vista.onload = () => predecir().catch((e) => {
+    console.error(e);
+    visor.classList.remove("analizando");
+    textoClase.textContent = "¿Qué material es?";
+    frase.textContent = `No se pudo analizar la foto: ${e.message}`;
+  });
+  vista.onerror = () => {
+    visor.classList.remove("analizando");
+    textoClase.textContent = "¿Qué material es?";
+    frase.textContent = "No se pudo abrir esa imagen. Prueba con otro archivo JPG o PNG.";
+  };
+  vista.src = urlActual;
+  vista.alt = `Foto analizada: ${entrada.dataset.nombre}`;
+  vista.hidden = false;
+  invitacion.hidden = true;
+}
+
+function pintarRegistro() {
+  if (!pruebas.length) {
+    filas.innerHTML = '<tr class="vacia"><td colspan="6">Aún no hay pruebas registradas.</td></tr>';
+    $("resumen").textContent = "Sin pruebas";
+    botonDescargar.disabled = true;
+    return;
+  }
+  filas.innerHTML = "";
+  pruebas.forEach((p, i) => {
+    const fila = document.createElement("tr");
+    fila.innerHTML = `
+      <td>${i + 1}</td>
+      <td class="archivo"></td>
+      <td><span class="etiqueta ${p.real}">${nombreDe(p.real)}</span></td>
+      <td><span class="etiqueta ${p.clase}">${nombreDe(p.clase)}</span></td>
+      <td class="num">${porcentaje(p.puntuacion)}</td>
+      <td class="${p.acierto ? "acierto" : "error"}">${p.acierto ? "Acierto" : "Error"}</td>`;
+    const celda = fila.querySelector(".archivo");
+    celda.textContent = p.archivo;        // textContent evita inyectar HTML
+    celda.title = p.archivo;
+    filas.appendChild(fila);
+  });
+  const aciertos = pruebas.filter((p) => p.acierto).length;
+  $("resumen").textContent = `Aciertos: ${aciertos} de ${pruebas.length}`;
+  botonDescargar.disabled = false;
+}
+
+function registrarPrueba() {
+  if (!ultima || !claseReal.value) return;
+  pruebas.push({ ...ultima, real: claseReal.value, acierto: claseReal.value === ultima.clase });
+  pintarRegistro();
+  botonRegistrar.disabled = true;
+}
+
+function descargarCSV() {
+  const encabezado = "numero,imagen,clase_real,prediccion,puntuacion,resultado";
+  const lineas = pruebas.map((p, i) => [
+    i + 1, `"${p.archivo.replace(/"/g, '""')}"`, p.real, p.clase,
+    p.puntuacion.toFixed(4), p.acierto ? "acierto" : "error",
+  ].join(","));
+  const blob = new Blob(["\ufeff" + [encabezado, ...lineas].join("\n")], { type: "text/csv" });
+  const enlace = document.createElement("a");
+  enlace.href = URL.createObjectURL(blob);
+  enlace.download = "pruebas_web.csv";
+  enlace.click();
+  URL.revokeObjectURL(enlace.href);
+}
+
+entrada.addEventListener("change", () => {
+  cargarArchivo(entrada.files[0]);
+  entrada.value = "";                     // permite volver a elegir la misma foto
+});
+botonCambiar.addEventListener("click", () => entrada.click());
+claseReal.addEventListener("change", () => { botonRegistrar.disabled = !(ultima && claseReal.value); });
+botonRegistrar.addEventListener("click", registrarPrueba);
+botonDescargar.addEventListener("click", descargarCSV);
+
+["dragenter", "dragover"].forEach((ev) => visor.addEventListener(ev, (e) => {
+  e.preventDefault();
+  visor.classList.add("encima");
+}));
+["dragleave", "drop"].forEach((ev) => visor.addEventListener(ev, (e) => {
+  e.preventDefault();
+  visor.classList.remove("encima");
+}));
+visor.addEventListener("drop", (e) => cargarArchivo(e.dataTransfer.files[0]));
+
+document.addEventListener("paste", (e) => {
+  const item = [...(e.clipboardData?.items ?? [])].find((i) => i.type.startsWith("image/"));
+  if (item) cargarArchivo(item.getAsFile());
+});
+
+iniciar();
+
+</script>
+</body>
+</html>

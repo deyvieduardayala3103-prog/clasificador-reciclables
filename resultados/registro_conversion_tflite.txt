@@ -1,0 +1,4 @@
+TensorFlow 2.15.0
+Origen: modelo_secuencial.h5 (9.39 MB)
+modelo.tflite: 8.88 MB (float32)
+modelo_cuantizado.tflite: 2.52 MB (rango dinámico, int8 en pesos)

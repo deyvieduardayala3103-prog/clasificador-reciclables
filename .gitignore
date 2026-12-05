@@ -1,0 +1,15 @@
+# Entorno virtual
+.venv/
+__pycache__/
+*.pyc
+
+# Fotos originales del celular: pueden tener GPS y otros metadatos.
+# Se sube solo datos/, que contiene las copias limpias.
+fotos_originales/
+
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Archivo descargado por descargar_prueba_trashnet.py
+trashnet.zip
